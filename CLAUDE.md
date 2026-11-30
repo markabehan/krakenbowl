@@ -83,10 +83,14 @@ Sleeper's own points-only one.
 
 ## Daily updates
 
-`.github/workflows/update.yml` runs every morning at 09:00 UTC (and on
-demand from the Actions tab): `sleeper_fetch.py latest`, `build.py raw`,
-`check.py`, then commits and pushes `raw/sleeper` and `docs/data` only if
-they changed. Nobody needs to refresh the season by hand any more.
+`.github/workflows/update.yml` runs three times a day (06:17, 08:43 and
+12:29 UTC, and on demand from the Actions tab): `sleeper_fetch.py latest`,
+`build.py raw`, `check.py`, then commits and pushes `raw/sleeper` and
+`docs/data` only if they changed. Nobody needs to refresh the season by hand.
+
+- GitHub starts scheduled runs late under load and can drop them; a single
+  09:00 run started at 17:30 two days running. Hence several runs, off the
+  hour. Don't go back to one run on the hour.
 
 - `check.py` is the CLAUDE.md checks as a script; a failure stops the run
   before anything is committed. Run it after any pipeline change too.

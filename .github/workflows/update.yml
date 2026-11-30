@@ -7,8 +7,14 @@
 name: Update league data
 
 on:
+  # GitHub starts scheduled runs late when Actions is busy - the start of the
+  # hour worst of all - and can drop them. In November 2026 the 09:00 run
+  # started at 17:30. So: three runs a day, off the hour. The first to start
+  # does the update; the others find nothing new and commit nothing.
   schedule:
-    - cron: "0 9 * * *"     # 09:00 UTC daily: 09:00 GMT, 10:00 BST
+    - cron: "17 6 * * *"    # 06:17 UTC
+    - cron: "43 8 * * *"    # 08:43 UTC
+    - cron: "29 12 * * *"   # 12:29 UTC, and picks up stat corrections
   workflow_dispatch:
 
 permissions:

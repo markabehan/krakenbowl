@@ -66,10 +66,12 @@ The league moved to Sleeper in 2025. Those seasons come from Sleeper's public
 API rather than a spreadsheet, but they are converted into the same shape and
 built by the same pipeline, so the site treats all twelve seasons alike.
 
-**This happens by itself every morning.** A GitHub Action
-(`.github/workflows/update.yml`) runs at 09:00 UTC: it fetches the latest
-data, rebuilds, runs `check.py`, and commits and pushes only if anything
-changed, which redeploys the site. It can also be run by hand from the
+**This happens by itself every day.** A GitHub Action
+(`.github/workflows/update.yml`) runs at 06:17, 08:43 and 12:29 UTC: it
+fetches the latest data, rebuilds, runs `check.py`, and commits and pushes
+only if anything changed, which redeploys the site. GitHub doesn't promise
+when a scheduled run starts (one set for 09:00 started at 17:30), so there
+are several a day, off the busy top of the hour. It can also be run by hand from the
 repository's **Actions** tab, "Update league data", "Run workflow". A run that
 fails its checks commits nothing, and GitHub emails the repository owner.
 Mid-week, matchups still being played count as they stand, and the commit
