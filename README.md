@@ -121,8 +121,16 @@ What differs in these seasons, and why:
 - **A season in progress** is included up to the last completed week. Sleeper
   publishes the whole fixture list in advance and fills the bracket's first
   round from the current standings, so the build counts a week only when it has
-  both a fixture and a score, and ignores the projected bracket entirely - an
-  unfinished season contributes no playoff appearances and no winners.
+  both a fixture and a score. During the regular season it ignores that
+  pre-filled bracket entirely, so the season contributes no playoff
+  appearances or winners yet. Once Sleeper moves the league to `post_season`
+  the commissioner has set the real bracket: the build files the playoff games
+  from it (a playoff-week game that isn't in it counts for nothing), shows the
+  games still to come, counts the playoff appearances, and names each winner
+  once its final has been played.
+- **The higher seed picks its opponent** in every playoff round, from 2025
+  (`PICK_OPPONENT_FROM` in `build.py`). Brackets don't follow a fixed shape, so
+  the "if the season ended today" view shows the seeds and byes, not games.
 
 Roster slots map across unchanged: Sleeper's `WRRB_FLEX` and `REC_FLEX` are the
 old `W/R` and `W/T`, and both eras run ten starters and six bench.

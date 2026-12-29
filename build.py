@@ -437,15 +437,22 @@ def championship_field(year, table):
     return top + [wild["coach"]], wild["coach"]
 
 
-def label_games(matchups, playoff_weeks, champ_field):
-    """Tag each playoff game as championship, consolation or mixed."""
+def label_games(matchups, playoff_weeks, champ_field, bracket_pairs=None):
+    """Tag each playoff game as championship, consolation or mixed.
+
+    Where the bracket is known (`bracket_pairs`, the Sleeper seasons), a game
+    in a playoff week that isn't one of its games is an "exhibition": Sleeper
+    pairs the two bye teams in week 15, and that game counts for nothing.
+    """
     field = set(champ_field)
     for m in matchups:
         if m["week"] not in playoff_weeks:
             m["round"] = "regular"
             continue
         sides = {m["home"]["coach"], m["away"]["coach"]}
-        if sides <= field:
+        if bracket_pairs is not None and (m["week"], frozenset(sides)) not in bracket_pairs:
+            m["round"] = "exhibition"
+        elif sides <= field:
             m["round"] = "championship"
         elif not (sides & field):
             m["round"] = "consolation"
@@ -461,6 +468,7 @@ def bracket_winner(matchups, playoff_weeks, field):
     """
     field = set(field)
     games = [m for m in matchups if m["week"] in playoff_weeks
+             and m.get("round") != "exhibition"
              and {m["home"]["coach"], m["away"]["coach"]} <= field]
     if not games:
         return None, None
@@ -487,14 +495,58 @@ def bracket_winner(matchups, playoff_weeks, field):
     return win["coach"], final
 
 
-def first_round(order):
+def resolve_bracket(bracket, matchups):
+    """Sleeper's bracket with every side filled in and every result known.
+
+    A side still to be decided names the game it comes from ({"w": m} its
+    winner, {"l": m} its loser); results come from the scores. Each entry
+    gains `game` (the matchup id, once paired) and `winner`/`loser` once its
+    week has been played.
+    """
+    by_week = defaultdict(dict)
+    for m in matchups:
+        by_week[m["week"]][frozenset((m["home"]["coach"], m["away"]["coach"]))] = m
+    results, out = {}, []
+    for e in sorted(bracket, key=lambda e: (e["round"] or 0, e["m"] or 0)):
+        sides = []
+        for t, src in (("t1", "t1From"), ("t2", "t2From")):
+            coach = e[t]
+            if not coach and e.get(src):
+                (kind, m_no), = e[src].items()
+                done = results.get((e["bracket"], m_no))
+                coach = done and done[0 if kind == "w" else 1]
+            sides.append(coach)
+        r = dict(e, t1=sides[0], t2=sides[1], game=None, winner=None, loser=None)
+        m = by_week[e["week"]].get(frozenset(sides)) if all(sides) else None
+        if m:
+            r["game"] = m["id"]
+            a, b = m["home"], m["away"]
+            if (a["points"] or b["points"]) and a["points"] != b["points"]:
+                win, lose = (a, b) if a["points"] > b["points"] else (b, a)
+                r["winner"], r["loser"] = win["coach"], lose["coach"]
+                results[(e["bracket"], e["m"])] = (r["winner"], r["loser"])
+        out.append(r)
+    return out
+
+
+# From 2025 the higher seed picks its opponent in each round, so the pairings
+# can't be projected; the projection shows the seeds instead of fixed games.
+PICK_OPPONENT_FROM = 2025
+
+
+def first_round(order, pick=False):
     """Opening games for a bracket seeded in `order`.
 
     Six teams: seeds 1 and 2 sit out, 4 v 5 feeds seed 1 and 3 v 6 feeds
-    seed 2 - the shape every six-team bracket since 2020 has followed. Four
-    teams: 1 v 4 and 2 v 3.
+    seed 2 - the shape every six-team bracket from 2020 to 2024 followed.
+    Four teams: 1 v 4 and 2 v 3. With `pick`, the higher seed chooses its
+    opponent, so only the seeds (and the byes) are given.
     """
     seed = lambda i: {"coach": order[i], "seed": i + 1}
+    if pick and len(order) in (4, 6):
+        byes = 2 if len(order) == 6 else 0
+        return {"byes": [seed(i) for i in range(byes)], "games": [],
+                "pick": [seed(i) for i in range(byes, len(order))]}
     if len(order) == 6:
         return {"byes": [seed(0), seed(1)],
                 "games": [{"high": seed(3), "low": seed(4), "next": seed(0)},
@@ -505,16 +557,18 @@ def first_round(order):
     return None
 
 
-def project_playoffs(table, field, wildcard, first_week):
+def project_playoffs(table, field, wildcard, first_week, pick=False):
     """The playoff picture if the regular season ended today."""
     rank = {r["coach"]: r["rank"] for r in table}
     rest = [r["coach"] for r in table if r["coach"] not in set(field)]
-    champ = first_round(field)
-    cons = first_round(rest)
+    champ = first_round(field, pick)
+    cons = first_round(rest, pick)
     # Trash Bowl seeds read as standings places, not 1-4.
     for g in (cons or {}).get("games", []):
         for side in ("high", "low"):
             g[side]["seed"] = rank[g[side]["coach"]]
+    for s in (cons or {}).get("pick", []):
+        s["seed"] = rank[s["coach"]]
     return {"week": first_week, "championshipField": field,
             "consolationField": rest, "wildcard": wildcard,
             "championship": champ, "consolation": cons}
@@ -604,10 +658,13 @@ def build_season(year, gw, drafts, moves, trades, team_of, issues, override=None
 
     derived_field, wildcard = championship_field(year, table)
     projection = None
-    if override.get("inProgress"):
+    # A season still in its regular season has no field yet, only the
+    # projection. Once the playoffs start, Sleeper's bracket is the field.
+    if override.get("inProgress") and not override.get("championshipField"):
         champ_field, cons_field = [], []
         projection = project_playoffs(table, derived_field, wildcard,
-                                      override.get("playoffStart"))
+                                      override.get("playoffStart"),
+                                      pick=year >= PICK_OPPONENT_FROM)
         wildcard = None
     elif "championshipField" in override:
         champ_field = override["championshipField"]
@@ -625,14 +682,35 @@ def build_season(year, gw, drafts, moves, trades, team_of, issues, override=None
                   for c in (m["home"]["coach"], m["away"]["coach"])}
         cons_field = [c for c in cons_field if c in played]
 
-    label_games(matchups, playoff_weeks, champ_field)
+    # Sleeper's bracket, every side resolved; it also says which playoff-week
+    # games are real.
+    bracket = None
+    if override.get("bracket"):
+        bracket = resolve_bracket(override["bracket"], matchups)
+    pairs = None if bracket is None else {
+        (e["week"], frozenset((e["t1"], e["t2"]))) for e in bracket
+        if e["t1"] and e["t2"]}
+    label_games(matchups, playoff_weeks, champ_field, pairs)
 
     derived_champ, final = bracket_winner(matchups, playoff_weeks, champ_field)
     cons_winner, cons_final = bracket_winner(matchups, playoff_weeks, cons_field)
 
     if override.get("source") == "sleeper":
-        # Sleeper states both winners, so they are taken as given. The derived
-        # ones are still computed above and checked against them.
+        # With the bracket known, each final is its place-1 game, decided
+        # once that game has been played - a final still to come leaves its
+        # title open, however the earlier rounds went.
+        if bracket is not None:
+            by_id = {m["id"]: m for m in matchups}
+            fin = {b: next((e for e in bracket if e["bracket"] == b
+                            and e["place"] == 1), None)
+                   for b in ("winners", "losers")}
+            done = lambda e: e and e["winner"]
+            final = by_id.get(fin["winners"]["game"]) if done(fin["winners"]) else None
+            cons_final = by_id.get(fin["losers"]["game"]) if done(fin["losers"]) else None
+            derived_champ = fin["winners"]["winner"] if done(fin["winners"]) else None
+            cons_winner = fin["losers"]["winner"] if done(fin["losers"]) else None
+        # Sleeper states both winners once the season is complete; until then
+        # they come from the scores. Either way the two are checked.
         stated_champ = override.get("champion")
         stated_cons = override.get("consolationWinner")
         if stated_champ and derived_champ and stated_champ != derived_champ:
@@ -641,7 +719,8 @@ def build_season(year, gw, drafts, moves, trades, team_of, issues, override=None
         if stated_cons and cons_winner and stated_cons != cons_winner:
             issues.append(f"{year}: Sleeper's bracket says {stated_cons} won the "
                           f"Trash Bowl but the scores point to {cons_winner}")
-        champion, cons_winner = stated_champ, stated_cons
+        champion = stated_champ or derived_champ
+        cons_winner = stated_cons or cons_winner
     else:
         champion = CHAMPIONS.get(year)
         if champion and derived_champ and derived_champ != champion:
@@ -700,6 +779,7 @@ def build_season(year, gw, drafts, moves, trades, team_of, issues, override=None
         "format": {"size": size, "rule": fmt},
         "tiebreak": rule,
         "projection": projection,
+        "bracket": bracket,
         "scores": scores,
         "power": power,
         "powerAverage": power_avg,
@@ -802,9 +882,10 @@ def build_index(seasons):
                 c[k] += r[k]
             c["pf"] += r["pf"]
             c["pa"] += r["pa"]
-            # A season still being played can't yet be qualified for, so it
-            # is left out of the "x of y" the appearances are shown against.
-            if not s.get("inProgress"):
+            # A season still in its regular season can't yet be qualified
+            # for, so it is left out of the "x of y" the appearances are shown
+            # against; once its playoffs start, the field is known and it counts.
+            if not s.get("inProgress") or s["championshipField"]:
                 c["completed"] += 1
             # An appearance means reaching the championship bracket. The Trash
             # Bowl is where the teams that missed out go, so it doesn't count.

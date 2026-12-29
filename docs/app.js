@@ -316,12 +316,17 @@ async function renderSeason(year, sub, params) {
     `<a href="#/season/${year}/${k}"${k === sub ? ' aria-current="page"' : ''}>${label}</a>`
   ).join('') + `</nav>`;
 
-  const lastWeek = s.regularWeeks[s.regularWeeks.length - 1];
+  const inPlayoffs = s.inProgress && s.playoffWeeks.length && s.championshipField.length;
+  const lastWeek = inPlayoffs ? s.playoffWeeks[s.playoffWeeks.length - 1]
+    : s.regularWeeks[s.regularWeeks.length - 1];
   const banner = s.inProgress
     ? `<div class="champbar live">
          <span class="item"><span class="pulse"></span>
-           <span class="lbl">Season in progress</span>
+           <span class="lbl">${inPlayoffs ? 'Playoffs under way' : 'Season in progress'}</span>
            <span class="who">Through week ${lastWeek}</span></span>
+         ${s.consolationWinner ? `<span class="item"><span class="dot-s"></span>
+           <span class="lbl">Trash Bowl</span>
+           <span class="who">${esc(s.consolationWinner)}</span></span>` : ''}
        </div>`
     : `<div class="champbar">
       <span class="item"><span class="dot-g"></span><span class="lbl">Champion</span>
@@ -484,24 +489,35 @@ function viewProjection(s) {
   const byes = p.championship && p.championship.byes.length
     ? `<p class="byes">Bye: ${p.championship.byes.map(b =>
         `<strong>${esc(b.coach)}</strong> (${b.seed})`).join(' and ')}</p>` : '';
+  // From 2025 the higher seed picks its opponent, so only the seeds can be
+  // projected, not the games.
+  const pickList = b => `<p class="byes">${b.pick.map(x =>
+    `<strong>${esc(x.coach)}</strong> (${x.seed})`).join(', ')}</p>`;
+  const picking = p.championship && p.championship.pick;
+  const body = b => b.pick ? pickList(b)
+    : `<div class="mlist">${b.games.map(g => projRow(s, g)).join('')}</div>`;
   return `
     <div class="pagehead">
       <p class="eyebrow">Season ${s.year} &middot; through week ${s.regularWeeks[s.regularWeeks.length - 1]}</p>
       <h1>If the season ended today</h1>
-      <p>The ${s.year} playoffs haven't started. These are the week ${p.week || ''} games the
-         current standings would produce.${p.wildcard ? ` <strong>${esc(p.wildcard)}</strong>
+      <p>The ${s.year} playoffs haven't started. ${picking
+        ? `This is the week ${p.week || ''} field the current standings would produce. In each
+           round the highest seed left picks its opponent, then the next highest picks from
+           those remaining, so the games themselves can't be projected.`
+        : `These are the week ${p.week || ''} games the current standings would produce.`}${
+        p.wildcard ? ` <strong>${esc(p.wildcard)}</strong>
          takes the sixth seed as the wildcard, the highest scorer outside the top five.` : ''}
          Numbers beside each coach are their seed.</p>
     </div>
     <div class="section" style="margin-top:0">
       <h2><span class="dot-g"></span> Championship</h2>
       ${byes}
-      <div class="mlist">${p.championship ? p.championship.games.map(g => projRow(s, g)).join('') : ''}</div>
+      ${p.championship ? body(p.championship) : ''}
     </div>
     ${p.consolation ? `<div class="section">
       <h2><span class="dot-s"></span> Trash Bowl</h2>
       <p class="byes">Seeds here are standings places.</p>
-      <div class="mlist">${p.consolation.games.map(g => projRow(s, g)).join('')}</div>
+      ${body(p.consolation)}
     </div>` : ''}`;
 }
 
@@ -521,22 +537,44 @@ function viewPlayoffs(s) {
   const seeds = Object.fromEntries(s.standings.map(r => [r.coach, r.rank]));
   const list = f => f.map(c => `${esc(c)} (${seeds[c]})`).join(', ');
 
+  // Bracket games still to come, while the playoffs are under way.
+  const PLACE = { winners: { 1: 'Final', 3: 'Third place', 5: 'Fifth place' },
+                  losers: { 1: 'Trash Bowl final', 3: 'Trash Bowl placing game' } };
+  const upcoming = (s.bracket || []).filter(e => !e.game);
+  const toCome = which => {
+    const es = upcoming.filter(e => e.bracket === which);
+    if (!es.length) return '';
+    const name = c => c ? esc(c) : '<span class="muted">to be decided</span>';
+    const weeks = [...new Set(es.map(e => e.week))].sort((a, b) => a - b);
+    return weeks.map(w => `<div class="weekhead">Week ${w} <span class="tag">To play</span></div>
+      <div class="mlist">${es.filter(e => e.week === w).map(e => `<div class="mrow proj">
+        <div class="side"><div class="nm">${e.t1 && seeds[e.t1] ? `<span class="sd">${seeds[e.t1]}</span>` : ''}${name(e.t1)}</div>
+          <div class="tm">${e.t1 ? esc(s.teams[e.t1]) : ''}</div></div>
+        <div><div class="score"><span class="dash">v</span></div>
+          ${(PLACE[e.bracket] || {})[e.place] ? `<span class="finaltag${e.bracket === 'losers' ? ' silver' : ''}">${PLACE[e.bracket][e.place]}</span>` : ''}</div>
+        <div class="side r"><div class="nm">${name(e.t2)}${e.t2 && seeds[e.t2] ? `<span class="sd">${seeds[e.t2]}</span>` : ''}</div>
+          <div class="tm">${e.t2 ? esc(s.teams[e.t2]) : ''}</div></div>
+      </div>`).join('')}</div>`).join('');
+  };
+  const picking = s.year >= 2025;
+
   return `
     <div class="pagehead">
-      <p class="eyebrow">Season ${s.year}</p>
+      <p class="eyebrow">Season ${s.year}${s.inProgress ? ' &middot; in progress' : ''}</p>
       <h1>Playoffs</h1>
-      <p>Weeks ${s.playoffWeeks.join(', ')}. The championship bracket is
+      <p>Weeks ${s.playoffWeeks.join(', ')}${s.inProgress ? ' so far' : ''}. The championship bracket is
          ${list(s.championshipField)}.${s.consolationField.length
            ? ` The Trash Bowl is contested by ${list(s.consolationField)}.` : ''}
-         Numbers beside each coach are their regular season seed.</p>
+         Numbers beside each coach are their regular season standings place.${picking
+           ? ' In each round the highest seed left picks its opponent.' : ''}</p>
     </div>
     <div class="section" style="margin-top:0">
       <h2><span class="dot-g"></span> Championship</h2>
-      ${groupByWeek(champ)}
+      ${groupByWeek(champ)}${toCome('winners')}
     </div>
-    ${cons.length ? `<div class="section">
+    ${cons.length || upcoming.some(e => e.bracket === 'losers') ? `<div class="section">
       <h2><span class="dot-s"></span> Trash Bowl</h2>
-      ${groupByWeek(cons)}
+      ${groupByWeek(cons)}${toCome('losers')}
     </div>` : ''}`;
 }
 

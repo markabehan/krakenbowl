@@ -74,8 +74,17 @@ Sleeper's own points-only one.
   "fix" this by dropping rows.
 - **A Sleeper season in progress** publishes its whole fixture list up front
   and pre-fills the bracket from current standings. Only weeks with both a
-  fixture and a score count, and the projected bracket is ignored entirely,
-  so an unfinished season contributes no playoff appearances or winners.
+  fixture and a score count. While the league's status is `in_season` the
+  pre-filled bracket is ignored entirely, so the regular season contributes no
+  playoff appearances or winners. Once Sleeper moves it to `post_season` the
+  commissioner has set the bracket, and it is the real field: games are
+  filed from it (a playoff-week game not in it is an "exhibition" and counts
+  for nothing), each final is its place-1 game, decided only once that game
+  is played, and the games still to come are shown from it.
+- **From 2025 the higher seed picks its opponent** in every playoff round
+  (`PICK_OPPONENT_FROM`), so brackets don't follow a fixed 3v6/4v5 shape and
+  the pre-playoff projection shows seeds, not games. 2025's "odd" pairings
+  were this rule.
 - **Sleeper's player directory has today's NFL team**, not the one a player
   had that week. Box scores take the team from `player_teams` in each season's
   `league.json` (weekly stats, see README); never fall back to

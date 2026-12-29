@@ -302,16 +302,38 @@ def convert(year, bundle, uid2coach, players, issues):
     complete = league.get("status") == "complete"
 
     # Sleeper fills in the bracket's first round from the current standings
-    # while a season is still running. Those places are projections, not
-    # qualifications, so a season in progress has no playoff field at all -
-    # otherwise it would count towards playoff appearances.
+    # while the regular season is still running. Those places are projections,
+    # not qualifications, so until the playoffs start there is no field at all
+    # - otherwise it would count towards playoff appearances. Once Sleeper
+    # moves the league to "post_season" the commissioner has set the bracket,
+    # and it is the real thing.
+    live = complete or league.get("status") == "post_season"
+
+    # Every bracket game, played or still to come. Round r is played in week
+    # playoff_start + r - 1; a side not yet known says which game it comes
+    # from ({"w": m} the winner of game m, {"l": m} the loser), in the same
+    # bracket. Games Sleeper pairs in a playoff week that aren't in either
+    # bracket - the two bye teams, say - don't count.
+    bracket = []
+    for name, entries in (("winners", wb), ("losers", lb)):
+        for e in (entries or []) if live else []:
+            bracket.append({
+                "bracket": name, "m": e.get("m"), "round": e.get("r"),
+                "week": playoff_start + (e.get("r") or 1) - 1,
+                "place": e.get("p"),
+                "t1": roster2coach.get(e.get("t1")),
+                "t2": roster2coach.get(e.get("t2")),
+                "t1From": e.get("t1_from"), "t2From": e.get("t2_from"),
+            })
+
     override = {
         "playoffWeeks": playoff_weeks,
         "regularWeeks": regular_weeks,
         "playoffStart": playoff_start,
         "upcoming": sorted(upcoming),
-        "championshipField": bracket_field(wb) if complete else [],
-        "consolationField": bracket_field(lb) if complete else [],
+        "bracket": bracket,
+        "championshipField": bracket_field(wb) if live else [],
+        "consolationField": bracket_field(lb) if live else [],
         "champion": bracket_winner(wb) if complete else None,
         "consolationWinner": bracket_winner(lb) if complete else None,
         "inProgress": not complete,
@@ -326,7 +348,9 @@ def convert(year, bundle, uid2coach, players, issues):
     }
 
     if not complete:
-        issues.append(f"{year}: season still in progress - built from weeks "
+        issues.append(f"{year}: playoffs under way - built from weeks "
+                      f"{weeks[0]}-{weeks[-1]}" if live and weeks else
+                      f"{year}: season still in progress - built from weeks "
                       f"{weeks[0]}-{weeks[-1]}, no playoffs yet"
                       if weeks else f"{year}: no completed weeks yet")
 

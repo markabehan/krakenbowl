@@ -13,6 +13,7 @@ commit data that fails them.
 - each recorded champion won the game tagged "Championship final"
 - no playoff-week game is left unlabelled
 - the championship and consolation fields never overlap
+- each Sleeper bracket game is filed under its own bracket
 - a season in progress has the same record for every coach as Sleeper,
   through the last week Sleeper has fully scored
 """
@@ -95,6 +96,15 @@ def main():
         both = set(s["championshipField"]) & set(s["consolationField"])
         if both:
             bad(f"in both brackets: {sorted(both)}")
+
+        # Every bracket game that has been paired is filed under its own
+        # bracket: winners as championship, losers as consolation.
+        rounds = {m["id"]: m["round"] for m in s["matchups"]}
+        for e in s.get("bracket") or []:
+            want = "championship" if e["bracket"] == "winners" else "consolation"
+            if e["game"] and rounds.get(e["game"]) != want:
+                bad(f"bracket game {e['game']} filed as {rounds.get(e['game'])}, "
+                    f"not {want}")
 
         if s.get("source") == "sleeper":
             pts, rec, scored = sleeper_source(y)
